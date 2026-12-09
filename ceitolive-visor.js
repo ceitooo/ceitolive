@@ -18,6 +18,12 @@
   let antes = null;
   const reenvios = new Map(); // id del amigo -> { ticket, call }
   let chatAbierto = false;
+  // Para volver a entrar solo si se corta: el que transmite reconoce la ficha
+  // y no hace falta que te acepte de nuevo.
+  let ficha = '';
+  let intentos = 0;
+  let mirando = 0;
+  const MAX_INTENTOS = 6;
 
   const MENSAJES = {
     esperando: 'Esperando que tu amigo te acepte…',
@@ -27,7 +33,26 @@
     fallo: 'No se pudo conectar directo con tu amigo. Puede ser el internet de alguno de los dos (CGNAT o datos del celu). Activar IPv6 en el router suele arreglarlo.'
   };
 
+  function limpiar() {
+    if (peer) peer.destroy();
+    peer = null; host = null; relevoId = ''; recibido = null;
+    reenvios.clear();
+  }
+
+  // Se cortó sin que nadie lo cortara: se reintenta unas veces sin salir de la pantalla.
+  function cortado() {
+    if (!peer) return;
+    if (!ficha || intentos >= MAX_INTENTOS) { volver('Se cortó la conexión con tu amigo.'); return; }
+    intentos++;
+    limpiar();
+    $('reconecta').hidden = false;
+    $('reconecta').textContent = `Se cortó la conexión. Reconectando (${intentos}/${MAX_INTENTOS})…`;
+    setTimeout(conectar, 1500 + intentos * 1000);
+  }
+
   function volver(t) {
+    ficha = ''; intentos = 0;
+    $('reconecta').hidden = true;
     if (peer) peer.destroy();
     peer = null; host = null; relevoId = ''; recibido = null;
     reenvios.clear();
@@ -46,12 +71,17 @@
     $('ver').disabled = true;
     msg('Conectando…');
     hostId = prefijo + codigo;
+    conectar();
+  }
+
+  function conectar() {
+    const nombre = $('nombre').value.trim() || 'Amigo';
     peer = new Peer({ config: { iceServers: ICE }, debug: 0 });
     peer.on('open', () => {
       host = peer.connect(hostId, { reliable: true });
-      host.on('open', () => host.send({ t: 'hola', nombre }));
+      host.on('open', () => host.send({ t: 'hola', nombre, ficha }));
       host.on('data', delHost);
-      host.on('close', () => { if (peer) volver('La transmisión terminó.'); });
+      host.on('close', cortado);
     });
     // Solo se atiende el video del que transmite o del amigo que nos reenvía.
     peer.on('call', (call) => {
@@ -59,7 +89,7 @@
       call.answer(undefined, { sdpTransform: (sdp) => ajustarSdp(sdp) });
       call.on('stream', (s) => mostrar(s, call));
       call.peerConnection.addEventListener('connectionstatechange', () => {
-        if (call.peerConnection.connectionState === 'failed' && call.peer === hostId) volver(MENSAJES.fallo);
+        if (call.peerConnection.connectionState === 'failed' && call.peer === hostId) { if (ficha && recibido) cortado(); else volver(MENSAJES.fallo); }
       });
     });
     // Amigos que el que transmite nos mandó a atender.
@@ -71,6 +101,7 @@
       });
     });
     peer.on('error', (e) => {
+      if (ficha) { cortado(); return; }
       if (e.type === 'peer-unavailable' && !recibido) volver('No hay ninguna transmisión con ese código. Fijate que esté bien escrito.');
       else if ((e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error') && !recibido) volver('No hay conexión con el servidor de encuentro. Probá de nuevo en un rato.');
     });
@@ -80,11 +111,16 @@
     if (!m || typeof m !== 'object') return;
     if (m.t === 'ok') {
       msg('Aceptado. Arrancando el video…');
+      ficha = m.ficha || '';
+      if (intentos) { intentos = 0; $('reconecta').hidden = true; sistema('Reconectado.'); }
+      pedirCalidad();
       host.send({ t: 'reenvio', si: $('reenviar').checked });
       $('pausa').hidden = !m.pausado;
       (m.chat || []).forEach((c) => linea(c.mio ? 'Anfitrión' : c.de, c.texto, c.mio, true));
     } else if (m.t === 'calidad') calidad = m.texto;
     else if (m.t === 'pausa') $('pausa').hidden = !m.si;
+    else if (m.t === 'mirando') mirando = Number(m.n) || 0;
+    else if (m.t === 'fin') volver('La transmisión terminó.');
     else if (m.t === 'chat') linea(m.de, m.texto, m.anfitrion);
     else if (m.t === 'reac') flotar(m.r, m.de);
     else if (m.t === 'sinLugar') { msg('Hay mucha gente mirando. Te pasamos apenas se libere un lugar…'); }
@@ -102,6 +138,7 @@
 
   function mostrar(s, call) {
     recibido = s;
+    antes = null; // la medición de velocidad arranca de cero con cada conexión
     // Lo menos de demora posible entre la PC del amigo y esta pantalla.
     for (const r of call.peerConnection.getReceivers()) { try { r.jitterBufferTarget = 0; } catch { /* nada */ } }
     const v = $('video');
@@ -160,7 +197,7 @@
     const mbps = antes ? ((entra.bytesReceived - antes.b) * 8 / ((entra.timestamp - antes.t) / 1000) / 1e6) : 0;
     antes = { b: entra.bytesReceived, t: entra.timestamp };
     const pasando = [...reenvios.values()].filter((r) => r.call).length;
-    $('info').textContent = `${entra.frameWidth || 0}×${entra.frameHeight || 0} · ${Math.round(entra.framesPerSecond || 0)} fps · ${mbps.toFixed(1)} Mbps · ${codec || ''} · demora ${demora} ms${relevoId ? ' · vía amigo' : ''}${pasando ? ` · reenviando a ${pasando}` : ''}`;
+    $('info').textContent = `${entra.frameWidth || 0}×${entra.frameHeight || 0} · ${Math.round(entra.framesPerSecond || 0)} fps · ${mbps.toFixed(1)} Mbps · ${codec || ''} · demora ${demora} ms${relevoId ? ' · vía amigo' : ''}${pasando ? ` · reenviando a ${pasando}` : ''}${mirando ? ` · 👁 ${mirando}` : ''}`;
   }, 1000);
 
   // La barra de arriba se esconde sola si no se mueve el mouse o no se toca.
@@ -182,6 +219,10 @@
     $('sonido').textContent = v.muted ? 'Activar sonido' : 'Silenciar';
   });
   $('verChat').addEventListener('click', () => { chatAbierto = !chatAbierto; $('panelChat').hidden = !chatAbierto; $('avisoChat').innerHTML = ''; });
+  // Calidad que pide este espectador (para ahorrar datos); el resto no se entera.
+  function pedirCalidad() { if (host && host.open) host.send({ t: 'maxAlto', alto: Number($('calidadVer').value) || 0 }); }
+  try { $('calidadVer').value = localStorage.getItem('ceitolive-calidad') || '0'; } catch { /* nada */ }
+  $('calidadVer').addEventListener('change', () => { try { localStorage.setItem('ceitolive-calidad', $('calidadVer').value); } catch { /* nada */ } pedirCalidad(); });
   $('mandar').addEventListener('click', mandarChat);
   $('escribir').addEventListener('keydown', (e) => { if (e.key === 'Enter') mandarChat(); });
   $('completa').addEventListener('click', () => {

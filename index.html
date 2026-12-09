@@ -24,7 +24,10 @@
   #pantalla { position: relative; flex: 1; min-width: 0; }
   video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
   #pausa { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.85); font-size: 18px; color: #c4b5fd; text-align: center; padding: 20px; }
-  #barra { position: absolute; left: 10px; right: 10px; top: 10px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; pointer-events: none; transition: opacity .3s; }
+  .tapa, #pausa { z-index: 1; }
+  #reconecta { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.7); font-size: 18px; color: #fbbf24; text-align: center; padding: 20px; }
+  #calidadVer { padding: 6px 8px; background: rgba(0,0,0,.65); border-color: #33333f; color: inherit; border-radius: 8px; font: inherit; font-size: 13px; }
+  #barra { z-index: 2; position: absolute; left: 10px; right: 10px; top: 10px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; pointer-events: none; transition: opacity .3s; }
   #barra > * { pointer-events: auto; }
   .chip { background: rgba(0,0,0,.65); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: #d6d6e0; }
   .botones { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -72,12 +75,13 @@
   <div id="escenario" hidden>
     <div id="pantalla">
       <video id="video" autoplay playsinline muted></video>
+      <div id="reconecta" class="tapa" hidden></div>
       <div id="pausa" hidden>Tu amigo pausó la imagen por privacidad.<br>Vuelve en un momento.</div>
       <div id="reacciones"></div>
       <div id="avisoChat"></div>
       <div id="barra">
         <div class="chip" id="info">Conectando…</div>
-        <div class="botones"><button id="sonido">Activar sonido</button><button id="verChat">Chat</button><button id="completa">Pantalla completa</button><button id="salir">Salir</button></div>
+        <div class="botones"><select id="calidadVer" title="Calidad que recibís"><option value="0">Calidad: la mejor</option><option value="1080">Hasta 1080p</option><option value="720">Hasta 720p</option><option value="480">Hasta 480p (ahorra datos)</option><option value="360">Hasta 360p (ahorra más)</option></select><button id="sonido">Activar sonido</button><button id="verChat">Chat</button><button id="completa">Pantalla completa</button><button id="salir">Salir</button></div>
       </div>
       <div id="reacBarra"></div>
     </div>
@@ -87,7 +91,7 @@
     </div>
   </div>
   <script src="peerjs.min.js"></script>
-  <script src="ceitolive-comun.js?v=3"></script>
-  <script src="ceitolive-visor.js?v=3"></script>
+  <script src="ceitolive-comun.js?v=4"></script>
+  <script src="ceitolive-visor.js?v=4"></script>
 </body>
 </html>
