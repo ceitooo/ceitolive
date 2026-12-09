@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://0.peerjs.com https://0.peerjs.com; media-src 'self' blob: mediastream:" />
+<title>CeitoLive</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: #e8e8ef; font: 14px 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+  #entrar { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #0b0b0f; }
+  .caja { background: #13131a; border: 1px solid #23232e; border-radius: 14px; padding: 24px; width: min(360px, 92vw); }
+  h1 { margin: 0 0 4px; font-size: 20px; }
+  p { color: #9a9aab; margin: 0 0 16px; font-size: 13px; }
+  input, button { font: inherit; width: 100%; border-radius: 8px; border: 1px solid #2c2c38; background: #17171f; color: inherit; padding: 10px; margin-bottom: 10px; }
+  #codigo { font: 700 22px Consolas, monospace; letter-spacing: 5px; text-align: center; text-transform: uppercase; }
+  button { background: #7c3aed; border-color: #7c3aed; font-weight: 600; cursor: pointer; }
+  #msg { color: #c4b5fd; min-height: 18px; font-size: 13px; text-align: center; }
+  video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+  #barra { position: absolute; left: 12px; right: 12px; top: 12px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; transition: opacity .3s; }
+  #barra > * { pointer-events: auto; }
+  .chip { background: rgba(0,0,0,.65); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: #d6d6e0; }
+  .botones { display: flex; gap: 6px; }
+  .botones button { width: auto; margin: 0; padding: 6px 12px; background: rgba(0,0,0,.65); border-color: #33333f; font-weight: 500; }
+  body.quieto #barra { opacity: 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <div id="entrar">
+    <div class="caja">
+      <h1>CeitoLive</h1>
+      <p>Poné el código que te pasó tu amigo para ver su pantalla.</p>
+      <input id="codigo" maxlength="6" placeholder="CÓDIGO" autocomplete="off" spellcheck="false" />
+      <input id="nombre" maxlength="30" placeholder="Tu nombre" autocomplete="off" />
+      <button id="ver">Ver transmisión</button>
+      <div id="msg"></div>
+    </div>
+  </div>
+  <video id="video" autoplay playsinline muted hidden></video>
+  <div id="barra" hidden>
+    <div class="chip" id="info">Conectando…</div>
+    <div class="botones"><button id="sonido">Activar sonido</button><button id="completa">Pantalla completa</button><button id="salir">Salir</button></div>
+  </div>
+  <script src="peerjs.min.js"></script>
+  <script src="ceitolive-comun.js"></script>
+  <script src="ceitolive-visor.js"></script>
+</body>
+</html>
