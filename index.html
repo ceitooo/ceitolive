@@ -6,6 +6,8 @@
 <meta name="theme-color" content="#0b0b0f" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://0.peerjs.com https://0.peerjs.com; media-src 'self' blob: mediastream:" />
 <title>CeitoLive</title>
+<link rel="icon" href="img/ceitolive.png" />
+<link rel="apple-touch-icon" href="img/ceitolive.png" />
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: #000; color: #e8e8ef; font: 14px 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
@@ -57,7 +59,8 @@
 <body>
   <div id="entrar">
     <div class="caja">
-      <h1>CeitoLive</h1>
+      <img src="img/ceitolive.png" alt="" style="height:56px;display:block;margin:0 auto 10px">
+      <h1 style="text-align:center">CeitoLive</h1>
       <p>Poné el código que te pasó tu amigo para ver su pantalla.</p>
       <input id="codigo" maxlength="6" placeholder="CÓDIGO" autocomplete="off" spellcheck="false" autocapitalize="characters" />
       <input id="nombre" maxlength="30" placeholder="Tu nombre" autocomplete="off" />
@@ -84,7 +87,7 @@
     </div>
   </div>
   <script src="peerjs.min.js"></script>
-  <script src="ceitolive-comun.js?v=2"></script>
-  <script src="ceitolive-visor.js?v=2"></script>
+  <script src="ceitolive-comun.js?v=3"></script>
+  <script src="ceitolive-visor.js?v=3"></script>
 </body>
 </html>
