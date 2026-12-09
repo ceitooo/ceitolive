@@ -234,6 +234,24 @@
   });
   $('video').addEventListener('dblclick', () => $('completa').click());
   $('salir').addEventListener('click', () => volver(''));
+  // Ventana flotante (imagen sobre imagen): seguís viendo mientras usás otra cosa.
+  if (!document.pictureInPictureEnabled) $('flotante').hidden = true;
+  $('flotante').addEventListener('click', () => (document.pictureInPictureElement ? document.exitPictureInPicture() : $('video').requestPictureInPicture()).catch(() => {}));
+  // Captura de lo que se ve, en PNG y en tamaño real.
+  $('foto').addEventListener('click', () => {
+    const v = $('video');
+    if (!v.videoWidth) return;
+    const c = document.createElement('canvas');
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d').drawImage(v, 0, 0);
+    c.toBlob((b) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = 'CeitoLive ' + new Date().toLocaleString('es-AR').replace(/[/:]/g, '-').replace(/,/g, '') + '.png';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }, 'image/png');
+  });
 
   // En el celular no conviene reenviar (batería y datos).
   if (window.matchMedia('(pointer: coarse)').matches) $('reenviar').checked = false;
