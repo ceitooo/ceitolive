@@ -1,28 +1,38 @@
 // CeitoLive, el que mira. Anda igual dentro de CeitoTweaks y en cualquier
-// navegador (la misma página se sube a GitHub Pages): el código llega en el
-// link (#CODIGO) o se escribe a mano.
+// navegador, también en el celular (la misma página está en GitHub Pages): el
+// código llega en el link (#CODIGO) o se escribe a mano.
+// Si el que transmite se lo pide, le reenvía el video a otros amigos (como
+// mucho a 2), así entran más sin gastarle más internet al que transmite.
 (function () {
-  const { ICE, prefijo, ajustarSdp } = window.clComun;
+  const { ICE, prefijo, ajustarSdp, REACCIONES } = window.clComun;
   const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const msg = (t) => { $('msg').textContent = t || ''; };
   let peer = null;
+  let host = null; // conexión de datos con el que transmite
+  let hostId = '';
+  let relevoId = ''; // amigo que nos reenvía el video (si hay)
+  let ticketRelevo = '';
+  let recibido = null; // el video que llega, para reenviarlo
   let calidad = '';
   let antes = null;
+  const reenvios = new Map(); // id del amigo -> { ticket, call }
+  let chatAbierto = false;
 
   const MENSAJES = {
     esperando: 'Esperando que tu amigo te acepte…',
     rechazado: 'Tu amigo no aceptó la entrada.',
-    lleno: 'La transmisión está llena (máximo 8).',
+    lleno: 'La transmisión está llena (máximo 20).',
     echado: 'Tu amigo te sacó de la transmisión.',
     fallo: 'No se pudo conectar directo con tu amigo. Puede ser el internet de alguno de los dos (CGNAT o datos del celu). Activar IPv6 en el router suele arreglarlo.'
   };
 
   function volver(t) {
     if (peer) peer.destroy();
-    peer = null;
+    peer = null; host = null; relevoId = ''; recibido = null;
+    reenvios.clear();
     $('video').srcObject = null;
-    $('video').hidden = true;
-    $('barra').hidden = true;
+    $('escenario').hidden = true;
     $('entrar').hidden = false;
     $('ver').disabled = false;
     msg(t);
@@ -35,46 +45,111 @@
     try { localStorage.setItem('ceitolive-nombre', nombre); } catch { /* nada */ }
     $('ver').disabled = true;
     msg('Conectando…');
+    hostId = prefijo + codigo;
     peer = new Peer({ config: { iceServers: ICE }, debug: 0 });
     peer.on('open', () => {
-      const conn = peer.connect(prefijo + codigo, { reliable: true });
-      conn.on('open', () => conn.send({ t: 'hola', nombre }));
-      conn.on('data', (m) => {
-        if (!m || typeof m !== 'object') return;
-        if (m.t === 'calidad') calidad = m.texto;
-        else if (m.t === 'ok') msg('Aceptado. Arrancando el video…');
-        else if (MENSAJES[m.t]) { if (m.t === 'esperando') msg(MENSAJES[m.t]); else volver(MENSAJES[m.t]); }
-      });
-      conn.on('close', () => { if (peer) volver('La transmisión terminó.'); });
+      host = peer.connect(hostId, { reliable: true });
+      host.on('open', () => host.send({ t: 'hola', nombre }));
+      host.on('data', delHost);
+      host.on('close', () => { if (peer) volver('La transmisión terminó.'); });
     });
+    // Solo se atiende el video del que transmite o del amigo que nos reenvía.
     peer.on('call', (call) => {
+      if (call.peer !== hostId && call.peer !== relevoId) { call.close(); return; }
       call.answer(undefined, { sdpTransform: (sdp) => ajustarSdp(sdp) });
-      call.on('stream', (s) => {
-        // Lo menos de demora posible entre la PC del amigo y esta pantalla.
-        for (const r of call.peerConnection.getReceivers()) { try { r.jitterBufferTarget = 0; } catch { /* nada */ } }
-        const v = $('video');
-        v.srcObject = s;
-        v.hidden = false;
-        $('barra').hidden = false;
-        $('entrar').hidden = true;
-        $('sonido').hidden = !s.getAudioTracks().length;
-        v.play().catch(() => {});
-      });
+      call.on('stream', (s) => mostrar(s, call));
       call.peerConnection.addEventListener('connectionstatechange', () => {
-        if (call.peerConnection.connectionState === 'failed') volver(MENSAJES.fallo);
+        if (call.peerConnection.connectionState === 'failed' && call.peer === hostId) volver(MENSAJES.fallo);
+      });
+    });
+    // Amigos que el que transmite nos mandó a atender.
+    peer.on('connection', (c) => {
+      c.on('data', (m) => {
+        const r = reenvios.get(c.peer);
+        if (!m || m.t !== 'hola' || !r || m.ticket !== r.ticket || !recibido) return;
+        r.call = peer.call(c.peer, recibido, { sdpTransform: (sdp) => ajustarSdp(sdp, false) });
       });
     });
     peer.on('error', (e) => {
-      if (e.type === 'peer-unavailable') volver('No hay ninguna transmisión con ese código. Fijate que esté bien escrito.');
-      else if (e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error') volver('No hay conexión con el servidor de encuentro. Probá de nuevo en un rato.');
+      if (e.type === 'peer-unavailable' && !recibido) volver('No hay ninguna transmisión con ese código. Fijate que esté bien escrito.');
+      else if ((e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error') && !recibido) volver('No hay conexión con el servidor de encuentro. Probá de nuevo en un rato.');
     });
   }
 
+  function delHost(m) {
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'ok') {
+      msg('Aceptado. Arrancando el video…');
+      host.send({ t: 'reenvio', si: $('reenviar').checked });
+      $('pausa').hidden = !m.pausado;
+      (m.chat || []).forEach((c) => linea(c.mio ? 'Anfitrión' : c.de, c.texto, c.mio, true));
+    } else if (m.t === 'calidad') calidad = m.texto;
+    else if (m.t === 'pausa') $('pausa').hidden = !m.si;
+    else if (m.t === 'chat') linea(m.de, m.texto, m.anfitrion);
+    else if (m.t === 'reac') flotar(m.r, m.de);
+    else if (m.t === 'sinLugar') { msg('Hay mucha gente mirando. Te pasamos apenas se libere un lugar…'); }
+    else if (m.t === 'relevo') {
+      // Nos va a llegar el video desde otro amigo.
+      relevoId = m.id; ticketRelevo = m.ticket;
+      msg(`Conectando por medio de ${m.nombre}…`);
+      const c = peer.connect(relevoId, { reliable: true });
+      c.on('open', () => c.send({ t: 'hola', ticket: ticketRelevo }));
+    } else if (m.t === 'relevoCaido') { relevoId = ''; sistema('El amigo que te pasaba el video se fue. Reconectando…'); }
+    else if (m.t === 'reenviaA') reenvios.set(m.id, { ticket: m.ticket, call: null });
+    else if (m.t === 'cortarA') { const r = reenvios.get(m.id); if (r && r.call) r.call.close(); reenvios.delete(m.id); }
+    else if (MENSAJES[m.t]) { if (m.t === 'esperando') msg(MENSAJES[m.t]); else volver(MENSAJES[m.t]); }
+  }
+
+  function mostrar(s, call) {
+    recibido = s;
+    // Lo menos de demora posible entre la PC del amigo y esta pantalla.
+    for (const r of call.peerConnection.getReceivers()) { try { r.jitterBufferTarget = 0; } catch { /* nada */ } }
+    const v = $('video');
+    v.srcObject = s;
+    $('escenario').hidden = false;
+    $('entrar').hidden = true;
+    $('sonido').hidden = !s.getAudioTracks().length;
+    v.play().catch(() => {});
+    if (host && host.open) host.send({ t: 'viendo' });
+    // Si veníamos reenviando, los amigos pasan al video nuevo.
+    for (const r of reenvios.values()) if (r.call) for (const sn of r.call.peerConnection.getSenders()) { const tr = s.getTracks().find((t) => t.kind === (sn.track && sn.track.kind)); if (tr) sn.replaceTrack(tr); }
+  }
+
+  // ---- chat y reacciones ----
+  function linea(de, texto, anfitrion, viejo) {
+    const caja = $('chat');
+    caja.insertAdjacentHTML('beforeend', `<div class="msj"><b class="${anfitrion ? 'anf' : ''}">${esc(de)}</b> ${esc(texto)}</div>`);
+    caja.scrollTop = caja.scrollHeight;
+    if (!chatAbierto && !viejo) {
+      const a = document.createElement('div');
+      a.className = 'chip';
+      a.textContent = `${de}: ${texto}`;
+      $('avisoChat').appendChild(a);
+      setTimeout(() => a.remove(), 6000);
+    }
+  }
+  const sistema = (t) => { $('chat').insertAdjacentHTML('beforeend', `<div class="msj sis">${esc(t)}</div>`); };
+  function flotar(r, de) {
+    const el = document.createElement('div');
+    el.className = 'reac';
+    el.innerHTML = `${esc(r)}<small>${esc(de)}</small>`;
+    el.style.left = (10 + Math.random() * 75) + '%';
+    $('reacciones').appendChild(el);
+    setTimeout(() => el.remove(), 2600);
+  }
+  function mandarChat() {
+    const texto = $('escribir').value.trim().slice(0, 300);
+    if (!texto || !host || !host.open) return;
+    $('escribir').value = '';
+    host.send({ t: 'chat', texto });
+  }
+  $('reacBarra').innerHTML = REACCIONES.map((r) => `<button data-r="${r}">${r}</button>`).join('');
+  $('reacBarra').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && host && host.open) host.send({ t: 'reac', r: b.dataset.r }); });
+
   // Lo que ve el espectador: resolución, fps, demora y códec.
   setInterval(async () => {
-    const v = $('video');
-    if (!peer || v.hidden) return;
-    const conn = Object.values(peer.connections).flat().find((c) => c.type === 'media');
+    if (!peer || $('escenario').hidden) return;
+    const conn = Object.values(peer.connections).flat().find((c) => c.type === 'media' && (c.peer === hostId || c.peer === relevoId));
     if (!conn || !conn.peerConnection) return;
     let entra, codec;
     const stats = await conn.peerConnection.getStats();
@@ -84,16 +159,19 @@
     const demora = entra.jitterBufferEmittedCount ? Math.round(entra.jitterBufferDelay / entra.jitterBufferEmittedCount * 1000) : 0;
     const mbps = antes ? ((entra.bytesReceived - antes.b) * 8 / ((entra.timestamp - antes.t) / 1000) / 1e6) : 0;
     antes = { b: entra.bytesReceived, t: entra.timestamp };
-    $('info').textContent = `${entra.frameWidth || 0}×${entra.frameHeight || 0} · ${Math.round(entra.framesPerSecond || 0)} fps · ${mbps.toFixed(1)} Mbps · ${codec || ''} · demora ${demora} ms${calidad ? ' · máx ' + calidad : ''}`;
+    const pasando = [...reenvios.values()].filter((r) => r.call).length;
+    $('info').textContent = `${entra.frameWidth || 0}×${entra.frameHeight || 0} · ${Math.round(entra.framesPerSecond || 0)} fps · ${mbps.toFixed(1)} Mbps · ${codec || ''} · demora ${demora} ms${relevoId ? ' · vía amigo' : ''}${pasando ? ` · reenviando a ${pasando}` : ''}`;
   }, 1000);
 
-  // La barra de arriba se esconde sola si no se mueve el mouse.
+  // La barra de arriba se esconde sola si no se mueve el mouse o no se toca.
   let quieto;
-  document.addEventListener('mousemove', () => {
+  const despertar = () => {
     document.body.classList.remove('quieto');
     clearTimeout(quieto);
-    quieto = setTimeout(() => document.body.classList.add('quieto'), 2500);
-  });
+    quieto = setTimeout(() => document.body.classList.add('quieto'), 3000);
+  };
+  document.addEventListener('mousemove', despertar);
+  document.addEventListener('touchstart', despertar, { passive: true });
 
   $('ver').addEventListener('click', ver);
   $('codigo').addEventListener('keydown', (e) => { if (e.key === 'Enter') ver(); });
@@ -103,10 +181,21 @@
     v.muted = !v.muted;
     $('sonido').textContent = v.muted ? 'Activar sonido' : 'Silenciar';
   });
-  $('completa').addEventListener('click', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()));
+  $('verChat').addEventListener('click', () => { chatAbierto = !chatAbierto; $('panelChat').hidden = !chatAbierto; $('avisoChat').innerHTML = ''; });
+  $('mandar').addEventListener('click', mandarChat);
+  $('escribir').addEventListener('keydown', (e) => { if (e.key === 'Enter') mandarChat(); });
+  $('completa').addEventListener('click', () => {
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+    const pedido = document.documentElement.requestFullscreen ? document.documentElement.requestFullscreen() : null;
+    // En el celular, de paso, gira la pantalla a lo ancho.
+    if (pedido) pedido.then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {})).catch(() => {});
+    else if ($('video').webkitEnterFullscreen) $('video').webkitEnterFullscreen(); // iPhone
+  });
   $('video').addEventListener('dblclick', () => $('completa').click());
   $('salir').addEventListener('click', () => volver(''));
 
+  // En el celular no conviene reenviar (batería y datos).
+  if (window.matchMedia('(pointer: coarse)').matches) $('reenviar').checked = false;
   try { $('nombre').value = localStorage.getItem('ceitolive-nombre') || ''; } catch { /* nada */ }
   const delLink = (location.hash || '').replace('#', '').trim();
   if (delLink) { $('codigo').value = delLink.slice(0, 6); if ($('nombre').value) ver(); else $('nombre').focus(); }

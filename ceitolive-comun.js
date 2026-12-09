@@ -55,7 +55,10 @@
     ICE: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] }],
     prefijo: 'ceitolive-',
     LETRAS: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789',
-    MAX_ESPECTADORES: 8,
+    MAX_ESPECTADORES: 8, // directos a esta PC
+    MAX_TOTAL: 20, // contando los que miran por reenvío de un amigo
+    HIJOS_POR_RELEVO: 2,
+    REACCIONES: ['👍', '😂', '🔥', '😮', '❤️', '👏'],
     // Página para los que no tienen CeitoTweaks (GitHub Pages, gratis).
     URL_WEB: 'https://ceitooo.github.io/ceitolive/',
     ESCALONES,
